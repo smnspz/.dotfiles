@@ -289,6 +289,29 @@ do
       vim.cmd 'silent! write'
     end,
   })
+
+  -- Objective-C uses `.m`, which MATLAB also claims.
+  --  Neovim decides between them by scanning the first 100 lines for `#import`,
+  --  a preprocessor line or `//`, and otherwise says "matlab", so a file that
+  --  starts straight into `@interface` gets the wrong filetype and never reaches
+  --  clangd. Look for the ObjC keywords too; returning nil leaves every other
+  --  `.m` file to the builtin detector.
+  --  `:help filetype_m`, `:help vim.filetype.add()`
+  vim.filetype.add {
+    pattern = {
+      ['.*%.m'] = function(_, bufnr)
+        if vim.g.filetype_m then return vim.g.filetype_m end
+        if not bufnr then return end
+        local markers = { '@interface', '@implementation', '@protocol', '@property', '@end', '@class', '@import' }
+        for _, line in ipairs(vim.api.nvim_buf_get_lines(bufnr, 0, 200, false)) do
+          local trimmed = line:gsub('^%s+', '')
+          for _, marker in ipairs(markers) do
+            if vim.startswith(trimmed, marker) then return 'objc' end
+          end
+        end
+      end,
+    },
+  }
 end
 
 -- ============================================================
@@ -748,7 +771,9 @@ do
       --  `textDocument/switchSourceHeader` is a clangd extension outside the LSP
       --  spec, so Neovim has no built-in binding for it. clangd answers with the
       --  URI of the paired header or source file, or an empty string on no match.
-      if client and client.name == 'clangd' then
+      --  Two client names run clangd: `clangd` for C/C++/ObjC++ and
+      --  `clangd_objc` for plain Objective-C (see the `servers` table).
+      if client and client.name:match '^clangd' then
         map('<leader>ch', function()
           -- Handle clangd's answer: a URI string, or an empty string on no match
           local on_switch = function(err, result)
@@ -785,32 +810,44 @@ do
   --  See `:help lsp-config` for information about keys and how to configure
   ---@type table<string, vim.lsp.Config>
   local servers = {
-    -- C and C++.
+    -- C, C++ and Objective-C++.
     --  clangd takes its real compiler flags from the project's
-    --  compile_commands.json, so a CMake project has to generate that file.
-    --  `fallbackFlags` only applies to files with no entry in it, such as a
-    --  header opened on its own, which is why it names the standard explicitly.
-    --  Anything project-specific belongs in the project's own `.clangd` file
-    --  rather than here; this entry stays deliberately generic.
+    --  compile_commands.json, so a CMake or Xcode project has to generate that
+    --  file. `fallbackFlags` only applies to files with no entry in it, such as
+    --  a header opened on its own, which is why it names the standard
+    --  explicitly. Anything project-specific belongs in the project's own
+    --  `.clangd` file rather than here; this entry stays deliberately generic.
+    --
+    --  Objective-C++ (`.mm`) is C++ with ObjC objects bolted on, so it keeps
+    --  this client and its standard. Plain Objective-C (`.m`) cannot: clang
+    --  rejects `-std=c++20` for `-x objective-c`, and clangd applies
+    --  `fallbackFlags` to every language it serves, so `.m` gets the
+    --  `clangd_objc` client set up below instead.
     --
     --  zerobrew's `llvm` is keg-only, so its clangd is not on PATH. Point at it
     --  directly so the server version matches the compiler every CMake preset
     --  builds with, and fall back to PATH (Mason's clangd) when llvm is absent.
     clangd = (function()
       local llvm = '/opt/zerobrew/opt/llvm/bin'
-      if vim.uv.fs_stat(llvm .. '/clangd') == nil then return { cmd = { 'clangd' } } end
-      return {
-        cmd = {
-          llvm .. '/clangd',
-          '--background-index',
-          '--completion-style=detailed',
-          -- clangd never queries a compiler driver automatically; --query-driver
-          -- is an explicit allowlist. Needed so it can read the SDK's system
-          -- includes out of the clang++ named in compile_commands.json.
-          '--query-driver=' .. llvm .. '/clang*',
-        },
+      ---@type vim.lsp.Config
+      local config = {
+        filetypes = { 'c', 'cpp', 'cuda', 'objcpp' },
         init_options = { fallbackFlags = { '-std=c++20' } },
       }
+      if vim.uv.fs_stat(llvm .. '/clangd') == nil then
+        config.cmd = { 'clangd' }
+        return config
+      end
+      config.cmd = {
+        llvm .. '/clangd',
+        '--background-index',
+        '--completion-style=detailed',
+        -- clangd never queries a compiler driver automatically; --query-driver
+        -- is an explicit allowlist. Needed so it can read the SDK's system
+        -- includes out of the clang++ named in compile_commands.json.
+        '--query-driver=' .. llvm .. '/clang*',
+      }
+      return config
     end)(),
     -- CMake build scripts.
     --  neocmakelsp above all understands `CMakePresets.json`, completes commands,
@@ -828,6 +865,14 @@ do
     --  root, run/debug code lenses and `:LspCargoReload` come from
     --  nvim-lspconfig's own defaults.
     rust_analyzer = {},
+    -- Zig.
+    --  Mason ships the zls release built against the Zig version installed
+    --  through asdf, and zls refuses to start when the two differ, so keep
+    --  both in step when either is upgraded. `cmd` and the `build.zig`/`zls.json`
+    --  root markers come from nvim-lspconfig's defaults; `zig` is resolved from
+    --  PATH (the asdf shim), and project-specific zls settings belong in the
+    --  project's own `zls.json`.
+    zls = {},
     --
     -- Some languages (like typescript) have entire language plugins that can be useful:
     --    https://github.com/pmizio/typescript-tools.nvim
@@ -949,6 +994,21 @@ do
     vim.lsp.config(name, server)
     vim.lsp.enable(name)
   end
+
+  -- Objective-C: a second clangd client, because the C++ standard in
+  --  `fallbackFlags` above is rejected by clang for `-x objective-c`. Everything
+  --  else -- the binary, root markers, `objective-c` language id and clangd's
+  --  extra commands -- is inherited from the `clangd` entry, so there is only
+  --  one place to change any of it. Deep-copied rather than deep-extended: the
+  --  nested `init_options` would otherwise stay shared with the `clangd` config,
+  --  and clearing `fallbackFlags` here would clear it there too.
+  --  Registered here rather than in `servers` so Mason is not asked for a
+  --  package named `clangd_objc`; it reuses the `clangd` install.
+  local clangd_objc = vim.deepcopy(vim.lsp.config['clangd'])
+  clangd_objc.filetypes = { 'objc' }
+  clangd_objc.init_options.fallbackFlags = nil
+  vim.lsp.config('clangd_objc', clangd_objc)
+  vim.lsp.enable 'clangd_objc'
 end
 
 -- ============================================================
@@ -965,6 +1025,7 @@ do
       local enabled_filetypes = {
         -- lua = true,
         python = true,
+        zig = true,
       }
       if enabled_filetypes[vim.bo[bufnr].filetype] then
         return { timeout_ms = 500 }
@@ -989,6 +1050,10 @@ do
       javascriptreact = { 'prettierd', 'prettier', stop_after_first = true },
       typescript = { 'prettierd', 'prettier', stop_after_first = true },
       typescriptreact = { 'prettierd', 'prettier', stop_after_first = true },
+      -- `zig fmt` from the asdf toolchain (conform's `zigfmt` builtin pipes the
+      -- buffer through it), rather than zls's formatting, so files match what
+      -- `zig build` and CI expect.
+      zig = { 'zigfmt' },
     },
   }
 
@@ -1099,8 +1164,10 @@ do
 
   -- Ensure basic parsers are installed
   -- 'typescript' covers .ts, 'tsx' covers .tsx, 'javascript' covers .js/.jsx,
-  -- and 'json' gives syntax highlighting inside package.json/tsconfig.json.
-  local parsers = { 'astro', 'bash', 'c', 'comment', 'css', 'diff', 'doxygen', 'go', 'gomod', 'gosum', 'gotmpl', 'html', 'javascript', 'json', 'lua', 'luadoc', 'markdown', 'markdown_inline', 'query', 'tsx', 'typescript', 'vim', 'vimdoc' }
+  -- 'json' gives syntax highlighting inside package.json/tsconfig.json, and
+  -- 'objc' covers the `objc` filetype (Objective-C headers come through as
+  -- `objcpp`, which has no tree-sitter grammar and keeps the C/C++ one).
+  local parsers = { 'astro', 'bash', 'c', 'comment', 'css', 'diff', 'doxygen', 'go', 'gomod', 'gosum', 'gotmpl', 'html', 'javascript', 'json', 'lua', 'luadoc', 'markdown', 'markdown_inline', 'objc', 'query', 'tsx', 'typescript', 'vim', 'vimdoc' }
   require('nvim-treesitter').install(parsers)
 
   ---@param buf integer
