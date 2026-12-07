@@ -435,7 +435,9 @@ do
   --
   -- If you want to see what colorschemes are already installed, you can use `:Telescope colorscheme`.
   vim.pack.add { gh 'vague2k/vague.nvim' }
-  require('vague').setup()
+
+  -- Drop the editor background so the terminal's opacity and blur show through
+  require('vague').setup { transparent = true }
   vim.cmd.colorscheme 'vague'
 
   -- Highlight todo, notes, etc in comments
