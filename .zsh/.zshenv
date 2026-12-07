@@ -20,6 +20,11 @@ if [ -f '/Users/rosani/Downloads/google-cloud-sdk/completion.zsh.inc' ]; then . 
 # codebase-memory-mcp and other user-installed tools
 export PATH="$HOME/.local/bin:$PATH"
 
+# Hide Homebrew environment hints when Homebrew is installed
+if [ -x /opt/homebrew/bin/brew ] || [ -x /usr/local/bin/brew ]; then
+  export HOMEBREW_NO_ENV_HINTS=1
+fi
+
 # >>> zerobrew >>>
 # zerobrew
 export ZEROBREW_DIR='/Users/rosani/.zerobrew'
