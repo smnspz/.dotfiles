@@ -11,7 +11,7 @@ font-size = 14
 # The old settings are preserved here as comments; uncomment to reproduce
 # that look in Ghostty.
 # ---------------------------------------------------------------------------
-# background-opacity = 0.9
-# background-blur = true
+background-opacity = 0.9
+background-blur = true
 # window-padding-x = 5
 # window-padding-y = 27
