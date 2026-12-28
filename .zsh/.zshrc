@@ -7,6 +7,7 @@ source $ZDOTDIR/custom/brew.zsh
 source $ZDOTDIR/custom/asdf.zsh
 source $ZDOTDIR/custom/android.zsh
 source $ZDOTDIR/custom/flutter.zsh
+source $ZDOTDIR/custom/bitwarden.zsh
 
 # autoload -U promptinit; promptinit
 # prompt pure

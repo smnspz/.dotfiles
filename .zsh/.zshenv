@@ -9,12 +9,6 @@ export ANDROID_HOME=/Users/rosani/Library/Android/sdk
 export PATH="$PATH":"$HOME/.pub-cache/bin"
 export BUN_INSTALL="$HOME/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
-
-# The next line updates PATH for the Google Cloud SDK.
-if [ -f '/Users/rosani/Downloads/google-cloud-sdk/path.zsh.inc' ]; then . '/Users/rosani/Downloads/google-cloud-sdk/path.zsh.inc'; fi
-
-# The next line enables shell command completion for gcloud.
-if [ -f '/Users/rosani/Downloads/google-cloud-sdk/completion.zsh.inc' ]; then . '/Users/rosani/Downloads/google-cloud-sdk/completion.zsh.inc'; fi
 . "$HOME/.cargo/env"
 
 # codebase-memory-mcp and other user-installed tools
@@ -74,3 +68,9 @@ _zb_path_append "$ZEROBREW_PREFIX/sbin"
 _zb_path_append "$ZEROBREW_PREFIX/bin"
 
 # <<< zerobrew <<<
+
+# The next line updates PATH for the Google Cloud SDK.
+if [ -f '/Users/rosani/dev/projects/gymbro/google-cloud-sdk/path.zsh.inc' ]; then . '/Users/rosani/dev/projects/gymbro/google-cloud-sdk/path.zsh.inc'; fi
+
+# The next line enables shell command completion for gcloud.
+if [ -f '/Users/rosani/dev/projects/gymbro/google-cloud-sdk/completion.zsh.inc' ]; then . '/Users/rosani/dev/projects/gymbro/google-cloud-sdk/completion.zsh.inc'; fi
